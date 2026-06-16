@@ -158,11 +158,12 @@ type PendingDeploy struct {
 	MsgID     int64
 	CreatedAt time.Time
 	Done      chan string // "approved" or "skipped" or "timeout"
+	cancel    context.CancelFunc
 }
 
 type DeployManager struct {
 	mu      sync.Mutex
-	pending map[string]*PendingDeploy // keyed by callback data prefix
+	pending map[string]*PendingDeploy
 	cfg     Config
 }
 
@@ -171,24 +172,21 @@ func NewDeployManager(cfg Config) *DeployManager {
 }
 
 func (dm *DeployManager) Add(d *PendingDeploy) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(dm.cfg.TimeoutMinutes)*time.Minute)
+	d.cancel = cancel
 	dm.mu.Lock()
 	dm.pending[d.ID] = d
 	dm.mu.Unlock()
 
 	go func() {
-		timer := time.NewTimer(time.Duration(dm.cfg.TimeoutMinutes) * time.Minute)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-			dm.mu.Lock()
-			if _, ok := dm.pending[d.ID]; ok {
-				delete(dm.pending, d.ID)
-				dm.mu.Unlock()
-				d.Done <- "timeout"
-			} else {
-				dm.mu.Unlock()
-			}
-		case <-d.Done:
+		<-ctx.Done()
+		dm.mu.Lock()
+		if _, ok := dm.pending[d.ID]; ok {
+			delete(dm.pending, d.ID)
+			dm.mu.Unlock()
+			d.Done <- "timeout"
+		} else {
+			dm.mu.Unlock()
 		}
 	}()
 }
@@ -201,6 +199,7 @@ func (dm *DeployManager) HandleCallback(id, action string) (*PendingDeploy, bool
 		return nil, false
 	}
 	delete(dm.pending, id)
+	d.cancel()
 	if action == "approve" {
 		d.Done <- "approved"
 	} else {
