@@ -1,0 +1,61 @@
+# deploy-approver — Telegram inline-keyboard CD approval
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deploy-approver
+  namespace: ci-cd
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deploy-approver
+  template:
+    metadata:
+      labels:
+        app: deploy-approver
+    spec:
+      serviceAccountName: gh-runner
+      containers:
+      - name: approver
+        image: ghcr.io/tiny-hive/deploy-approver:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8090
+        env:
+        - name: TG_BOT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: deploy-approver-secret
+              key: TG_BOT_TOKEN
+        - name: NOTIFY_CHAT_ID
+          value: "908624017"
+        - name: APPROVED_USER_IDS
+          value: "908624017"
+        - name: TIMEOUT_MINUTES
+          value: "30"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8090
+          initialDelaySeconds: 5
+          periodSeconds: 30
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 64Mi
+      imagePullSecrets:
+      - name: ghcr-pull
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: deploy-approver
+  namespace: ci-cd
+spec:
+  selector:
+    app: deploy-approver
+  ports:
+  - port: 8090
+    targetPort: 8090
