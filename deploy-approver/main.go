@@ -255,6 +255,8 @@ func kubectlRollout(namespace string, deploys []string) (string, error) {
 }
 
 func main() {
+	// before anything can log: no line may carry the bot token (#737)
+	log.SetOutput(redactWriter{w: os.Stderr})
 	cfg := loadConfig()
 	if cfg.BotToken == "" {
 		log.Fatal("TG_BOT_TOKEN required")
@@ -309,7 +311,7 @@ func main() {
 		msgID, err := sendInlineKeyboard(cfg.BotToken, chatID, text, buttons)
 		if err != nil {
 			log.Printf("send TG failed: %v", err)
-			http.Error(w, err.Error(), 502)
+			http.Error(w, redactString(err.Error()), 502)
 			return
 		}
 
